@@ -81,9 +81,9 @@ func TestOpenRejectsARelativeRemotePath(t *testing.T) {
 	}
 }
 
-// The editors' Remote-SSH extensions try a link's host as hex of JSON, reading the pairs of
-// hex digits it starts with, before they take it as a name. open writes an alias that decodes
-// the way the extensions encode a host themselves, and every other alias as it is.
+// The editors' Remote-SSH extensions try the hex digits a link's host starts with as JSON
+// before they take the host as a name, one of them accepting any JSON value. open writes an
+// alias that decodes the way they encode a host themselves, and every other alias as it is.
 func TestOpenEncodesAnAliasTheEditorsWouldDecode(t *testing.T) {
 	kubeconfig := staticKubeconfig(t)
 	tests := []struct {

@@ -96,9 +96,12 @@ the operator's dependency graph out of this binary.
   reads the entry's file alone; the message names the merge command.
 - The editor reads the alias back from its link. The editors' Remote-SSH extensions try
   a link's host as hex of JSON, reading the pairs of hex digits it starts with, before
-  they take it as a name. `open` therefore writes an alias that decodes, such as the one
-  of a workspace named `30-day-forecast`, the way the extensions encode a host
-  themselves, as hex of `{"hostName": "<alias>"}`, and every other alias as it is.
+  they take it as a name: Open Remote - SSH, the extension Kiro uses, accepts any JSON
+  value, VS Code's and Cursor's extensions an object. All three read hex of
+  `{"hostName": "<alias>"}`, the form in which they encode a host themselves, back as
+  the alias. `open` therefore writes that form, whichever editor it opens, for an alias
+  whose leading hex digits are JSON of any kind, such as the one of a workspace named
+  `30-day-forecast`, and every other alias as it is.
 - Markers pair up or nothing is touched. `Install`, `Remove` and the lookups refuse a
   file where a cluster's start or end marker is missing, doubled, or encloses another
   entry's marker, and ask for a repair by hand; a lookup leaves such an entry out, and
