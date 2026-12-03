@@ -7,6 +7,8 @@ package cli
 
 import (
 	"context"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os/exec"
@@ -187,7 +189,21 @@ func (o *openOptions) writeHint(contextName, cluster string) string {
 // opens a new window instead of reusing the last active one.
 func editorLink(scheme string, alias sshconfig.Alias, remotePath string) string {
 	escaped := (&url.URL{Path: remotePath}).EscapedPath()
-	return fmt.Sprintf("%s://vscode-remote/ssh-remote+%s%s?windowId=_blank", scheme, alias, escaped)
+	return fmt.Sprintf("%s://vscode-remote/ssh-remote+%s%s?windowId=_blank", scheme, linkHost(alias.String()), escaped)
+}
+
+// linkHost is the alias as the link's host. The Remote-SSH extensions try a link's host as
+// hex of JSON before they take it as a name, so an alias that decodes (a workspace named
+// 30-day-forecast) is written the way they encode a host themselves, hex of {"hostName": alias}.
+func linkHost(alias string) string {
+	// The extensions decode with Node's Buffer.from(host, "hex"), which stops at the first pair
+	// that is no hex; DecodeString returns the same bytes next to its error.
+	leading, _ := hex.DecodeString(alias)
+	if !json.Valid(leading) {
+		return alias
+	}
+	entry, _ := json.Marshal(map[string]string{"hostName": alias}) // a map of strings always marshals
+	return hex.EncodeToString(entry)
 }
 
 // launchURL hands a link to the operating system's default handler. It is a
