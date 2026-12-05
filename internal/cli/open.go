@@ -192,9 +192,8 @@ func editorLink(scheme string, alias sshconfig.Alias, remotePath string) string 
 	return fmt.Sprintf("%s://vscode-remote/ssh-remote+%s%s?windowId=_blank", scheme, linkHost(alias.String()), escaped)
 }
 
-// linkHost is the alias as the link's host. The Remote-SSH extensions try a link's host as hex
-// of JSON before they take it as a name, one of them accepting any JSON value, so an alias
-// that decodes (a workspace named 30-day-forecast) is written the way they encode a host
+// linkHost is the alias as the link's host. The editors read a host as hex of JSON before they
+// take it as a name (#9), so an alias that decodes is written the way they encode a host
 // themselves, hex of {"hostName": alias}.
 func linkHost(alias string) string {
 	// The extensions decode with Node's Buffer.from(host, "hex"), which stops at the first pair
