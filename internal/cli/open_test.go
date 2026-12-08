@@ -121,21 +121,23 @@ func TestOpenEncodesAnAliasTheEditorsWouldDecode(t *testing.T) {
 		{name: "another host's entry", workspace: hex.EncodeToString([]byte(`{"hostName":"x.io"}`)), encoded: true},
 	}
 	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			stdout, err := run(t, "open", "--kubeconfig", kubeconfig, "--print-only", tt.workspace)
-			if err != nil {
-				t.Fatal(err)
-			}
-			wsAlias := tt.workspace + ".team-a.dev.jk8s"
-			host := wsAlias
-			if tt.encoded {
-				host = hex.EncodeToString([]byte(`{"hostName":"` + wsAlias + `"}`))
-			}
-			want := "vscode://vscode-remote/ssh-remote+" + host + "/home/jovyan?windowId=_blank\nssh " + wsAlias + "\n"
-			if stdout != want {
-				t.Errorf("stdout = %q, want %q", stdout, want)
-			}
-		})
+		for _, editor := range wantEditors {
+			t.Run(tt.name+" for "+editor, func(t *testing.T) {
+				stdout, err := run(t, "open", "--kubeconfig", kubeconfig, "--print-only", "--editor", editor, tt.workspace)
+				if err != nil {
+					t.Fatal(err)
+				}
+				wsAlias := tt.workspace + ".team-a.dev.jk8s"
+				host := wsAlias
+				if tt.encoded {
+					host = hex.EncodeToString([]byte(`{"hostName":"` + wsAlias + `"}`))
+				}
+				want := editor + "://vscode-remote/ssh-remote+" + host + "/home/jovyan?windowId=_blank\nssh " + wsAlias + "\n"
+				if stdout != want {
+					t.Errorf("stdout = %q, want %q", stdout, want)
+				}
+			})
+		}
 	}
 }
 
