@@ -97,7 +97,7 @@ the operator's dependency graph out of this binary.
 - The editor reads the alias back from its link. The editors' Remote-SSH extensions try
   a link's host as hex of JSON before they take it as a name (#9). `open` therefore
   writes an alias whose leading hex digits are JSON, such as the one of a workspace named
-  `30-day-forecast`, as hex of `{"hostName": "<alias>"}`, the form in which the
+  `30-day-forecast`, as hex of `{"hostName":"<alias>"}`, the form in which the
   extensions encode a host themselves, and every other alias as it is.
 - Markers pair up or nothing is touched. `Install`, `Remove` and the lookups refuse a
   file where a cluster's start or end marker is missing, doubled, or encloses another
