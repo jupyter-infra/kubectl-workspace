@@ -10,9 +10,48 @@ distributed: your Kubernetes identity is the credential.
 
 ## Install
 
-`make build` writes `bin/kubectl-workspace`; copy it onto `PATH`, where `kubectl`
-finds it as `kubectl workspace`. Release archives and a krew manifest will come with
-the first release.
+With [krew](https://krew.sigs.k8s.io/), kubectl's plugin manager, on any platform:
+
+```
+kubectl krew index add jupyter-infra https://github.com/jupyter-infra/krew-index.git
+kubectl krew install jupyter-infra/workspace
+```
+
+Without krew, on macOS and Linux, download the archive, check it against the release's
+checksums and unpack it:
+
+```
+os=$(uname -s | tr '[:upper:]' '[:lower:]')
+arch=$(uname -m | sed -e 's/x86_64/amd64/' -e 's/aarch64/arm64/')
+archive="kubectl-workspace_${os}_${arch}.tar.gz"
+url=https://github.com/jupyter-infra/kubectl-workspace/releases/latest/download
+curl -fsSLO "$url/$archive" -O "$url/checksums.txt"
+grep " $archive\$" checksums.txt | if [ "$os" = darwin ]; then shasum -a 256 -c; else sha256sum -c; fi &&
+  sudo tar -xzf "$archive" -C /usr/local/bin kubectl-workspace
+```
+
+Without krew, on Windows: unpack `kubectl-workspace_windows_amd64.zip` from the latest
+[release](https://github.com/jupyter-infra/kubectl-workspace/releases/latest) and put
+`kubectl-workspace.exe` in a directory on `PATH`.
+
+- To upgrade, run `kubectl krew upgrade`, or these commands again.
+- Any directory on `PATH` serves in place of `/usr/local/bin`: `kubectl` finds the binary
+  there as `kubectl workspace`.
+- On macOS use krew or `curl`, not a download in a browser: macOS refuses to run a binary
+  that a browser downloaded, because Apple has not notarized this one.
+
+Every release carries `checksums.txt` and a build provenance attestation. To confirm
+that an archive was built by this repository's release workflow on `main`, download it
+to a file and verify it:
+
+```
+gh release download --repo jupyter-infra/kubectl-workspace --pattern kubectl-workspace_linux_amd64.tar.gz
+gh attestation verify kubectl-workspace_linux_amd64.tar.gz --repo jupyter-infra/kubectl-workspace \
+  --signer-workflow jupyter-infra/kubectl-workspace/.github/workflows/release.yml \
+  --source-ref refs/heads/main
+```
+
+To build from source, `make build` writes `bin/kubectl-workspace`.
 
 ## Set up a cluster
 
@@ -202,9 +241,10 @@ lines.
 
 ## Development
 
-`make build`, `make test` and `make lint` are the local checks. [AGENT.md](AGENT.md)
-describes the packages, their invariants, the tests and the two end-to-end rigs;
-[.github/AGENT.md](.github/AGENT.md) describes the workflows.
+`make build`, `make test` and `make lint` are the local checks; `make release-snapshot`
+builds the release archives and the krew manifest without publishing. [AGENT.md](AGENT.md)
+describes the packages, their invariants, the tests and the end-to-end suites;
+[.github/AGENT.md](.github/AGENT.md) describes the workflows and the release.
 
 ## License
 

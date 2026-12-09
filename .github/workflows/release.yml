@@ -1,0 +1,226 @@
+name: Release
+
+# Run from main with the version to release; a dry run builds the same archives and
+# publishes nothing. .github/AGENT.md describes the flow and what to do when a job fails.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Release version (e.g. v0.1.0)"
+        required: true
+      dry_run:
+        description: "Run the checks and build the archives, publish nothing"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+# One release at a time: a second run waits for the first instead of racing it for
+# the tag. A dry run publishes nothing, so it takes no part in the queue, where it
+# would replace a release that is waiting.
+concurrency:
+  group: ${{ inputs.dry_run && format('release-dry-run-{0}', github.run_id) || 'release' }}
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v7
+        with:
+          # Every tag, to refuse a version that already has one.
+          fetch-depth: 0
+
+      - name: Check the version and the branch
+        env:
+          VERSION: ${{ inputs.version }}
+          DRY_RUN: ${{ inputs.dry_run }}
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
+            echo "::error::Invalid version format: $VERSION (expected vX.Y.Z or vX.Y.Z-prerelease)"
+            exit 1
+          fi
+          if git rev-parse --quiet --verify "refs/tags/$VERSION" >/dev/null; then
+            echo "::error::Tag $VERSION already exists"
+            exit 1
+          fi
+          if [ "$DRY_RUN" != "true" ] && [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::A release runs from main, this run is on $GITHUB_REF_NAME. Use dry_run to rehearse from another branch."
+            exit 1
+          fi
+
+  lint:
+    name: Lint
+    needs: validate
+    uses: ./.github/workflows/lint.yml
+
+  test:
+    name: Tests
+    needs: validate
+    uses: ./.github/workflows/test.yml
+
+  e2e:
+    name: End-to-end suites
+    needs: validate
+    uses: ./.github/workflows/e2e.yml
+
+  build:
+    name: Build the release
+    needs: [lint, test, e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # GoReleaser takes the tag to release from here: with a release candidate's tag
+      # on the same commit it would otherwise pick the candidate.
+      GORELEASER_CURRENT_TAG: ${{ inputs.version }}
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v7
+        with:
+          # GoReleaser writes the release notes from the history since the previous tag.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # The released archives are built from the commit alone, not from a cache the
+          # other jobs wrote.
+          cache: false
+
+      - name: Install GoReleaser
+        uses: goreleaser/goreleaser-action@a4f02ab5355a589de60d917a659ce617ed19b3de # v7.3.0
+        with:
+          version-file: .tool-versions
+          install-only: true
+
+      # The tag stays in this checkout: the publish job pushes it, so a run that fails
+      # before that leaves no tag behind.
+      - name: Tag the commit
+        run: git tag "$GORELEASER_CURRENT_TAG"
+
+      # This job holds no token that can write: the publish job creates the release from
+      # what is built here.
+      - name: Build the archives
+        run: goreleaser release --clean --skip=publish
+
+      # The jobs below take the archives, the checksums, the release notes and the krew
+      # manifest from it, and a dry run's archives are in it to look at. Kept for as long
+      # as a job of this run can be run again.
+      - name: Keep what GoReleaser built
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/checksums.txt
+            dist/CHANGELOG.md
+            dist/krew/workspace.yaml
+          retention-days: 30
+          # A job that runs again builds again.
+          overwrite: true
+
+  # No tag or release exists before the publish job. Each job from here on can run again alone.
+  attest:
+    name: Attest the archives
+    needs: build
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Fetch the checksums of the built archives
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Attest the archives
+        uses: actions/attest@v4
+        with:
+          subject-checksums: dist/checksums.txt
+
+  publish:
+    name: Publish the release
+    needs: attest
+    if: ${{ !inputs.dry_run }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The environment admits main only and holds the only key that may create a tag, so a
+    # workflow on another branch cannot publish, with or without this line.
+    environment: release
+    permissions:
+      contents: write
+    steps:
+      - name: Clone the code
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Fetch what was built
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Tag the commit and publish the release
+        env:
+          VERSION: ${{ inputs.version }}
+          DIST: dist
+          REPOSITORY_URL: ssh://git@github.com/${{ github.repository }}.git
+          # A deploy key of this repository with write access.
+          RELEASE_TAG_KEY: ${{ secrets.RELEASE_TAG_KEY }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash .github/scripts/publish-release.sh
+
+  krew-index:
+    name: Update the krew index
+    needs: publish
+    # Pre-releases stay out of the krew index.
+    if: ${{ !inputs.dry_run && !contains(inputs.version, '-') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # The environment holds the deploy key and admits main only, so a workflow on
+    # another branch cannot read the key.
+    environment: krew-index
+    steps:
+      - name: Clone the scripts
+        uses: actions/checkout@v7
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+
+      - name: Fetch the krew manifest
+        uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist
+
+      - name: Push the manifest to the index
+        env:
+          VERSION: ${{ inputs.version }}
+          KREW_INDEX_URL: ssh://git@github.com/jupyter-infra/krew-index.git
+          # A deploy key of the index repository with write access.
+          KREW_INDEX_DEPLOY_KEY: ${{ secrets.KREW_INDEX_DEPLOY_KEY }}
+        run: bash .github/scripts/push-krew-manifest.sh dist/krew/workspace.yaml
+
+      # The index repository checks each push itself, but a failure there would not show
+      # in this run.
+      - name: Install the plugin from the index the way a user does
+        env:
+          INDEX: https://github.com/jupyter-infra/krew-index.git
+        run: |
+          bash .github/scripts/install-krew.sh
+          export PATH="$HOME/.krew/bin:$PATH"
+          kubectl krew index add jupyter-infra "$INDEX"
+          kubectl krew install jupyter-infra/workspace
+          kubectl workspace --version

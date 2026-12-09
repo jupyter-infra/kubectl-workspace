@@ -3,9 +3,9 @@ Copyright (c) Amazon Web Services
 Distributed under the terms of the MIT license
 */
 
-// Package harness holds what the end-to-end suites share: commands with a timeout,
-// a free loopback port, the plugin build, polling, and ssh and sftp runs through an
-// ssh_config file.
+// Package harness holds what the end-to-end suites share: the check for the tools a
+// rig needs, commands with a timeout, a free loopback port, the plugin build, polling,
+// and ssh and sftp runs through an ssh_config file.
 package harness
 
 import (
@@ -16,6 +16,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -25,9 +26,30 @@ const (
 	sessionTimeout = 60 * time.Second
 )
 
+// RequireTools reports the first of the tools that is not on PATH.
+func RequireTools(tools ...string) error {
+	for _, tool := range tools {
+		if _, err := exec.LookPath(tool); err != nil {
+			return fmt.Errorf("%s is not on PATH", tool)
+		}
+	}
+	return nil
+}
+
 // Command runs name with args and returns its combined output.
 func Command(name string, args ...string) (string, error) {
 	return CommandWithStdin("", name, args...)
+}
+
+// Run runs name with args and returns its combined output; a failure ends the test with
+// the command line and what the command printed.
+func Run(t *testing.T, name string, args ...string) string {
+	t.Helper()
+	out, err := Command(name, args...)
+	if err != nil {
+		t.Fatalf("%s %s: %v\n%s", name, strings.Join(args, " "), err, out)
+	}
+	return out
 }
 
 // Output runs name with args and returns its stdout alone; stderr goes into the error.

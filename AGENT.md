@@ -50,8 +50,9 @@ the operator's dependency graph out of this binary.
   kubeconfig writer and a listener that never answers.
 - `test/e2e`: the system's `ssh` and `sftp` through the plugin against the published
   sidecar and SSH server images (`e2e` build tag). `test/e2e/kind`: the plugin against
-  a Kind cluster with the operator, the auth middleware and Traefik.
-  `test/e2e/internal/harness`: what both suites share.
+  a Kind cluster with the operator, the auth middleware and Traefik. `test/e2e/release`:
+  the archives and the krew manifest of a release build, installed with krew.
+  `test/e2e/internal/harness`: what the suites share.
 
 ## Invariants
 
@@ -123,8 +124,9 @@ the operator's dependency graph out of this binary.
 
 - Go 1.26+
 - golangci-lint v2.12+
-- For the end-to-end suites: a container tool (docker, or finch on a Mac), `ssh` and
+- For the two end-to-end rigs: a container tool (docker, or finch on a Mac), `ssh` and
   `sftp`; the Kind suite also needs `kind`, `helm` and `kubectl`
+- For `make test-e2e-release`: GoReleaser, `kubectl` and krew
 
 ### Common Tasks
 
@@ -136,6 +138,8 @@ the operator's dependency graph out of this binary.
   `make test-e2e-kind` per run, with `CONTAINER_TOOL=finch` on a Mac
 - Lint: `make lint`, with fixes `make lint-fix`
 - Dependencies: `make deps`
+- Release archives and the krew manifest, locally and unpublished: `make release-snapshot`;
+  `make test-e2e-release` builds them and runs `test/e2e/release` on them
 - Run against a sidecar without a cluster: `bin/kubectl-workspace connect --stdio
   --url ws://127.0.0.1:18080/ <alias>` (`--url` is hidden from `--help`; it skips the
   operator, and a `token` query parameter, if present, travels in the `Authorization`
@@ -173,6 +177,23 @@ cluster-level pieces at the versions pinned in the Makefile; the suite applies
 release the README supports and on the latest (`E2E_OPERATOR_CHART_VERSION`); the
 auth middleware image follows the operator version.
 
+`test/e2e/release` checks what a release hands to users, on the snapshot `make
+test-e2e-release` builds into `dist/`. It reads the archives: one per platform, each
+holding the binary, `LICENSE` and `README.md` owned by root, the Linux binaries
+statically linked, and `checksums.txt` listing them. It has krew install every platform
+from the manifest (`KREW_OS`, `KREW_ARCH`), whose download addresses name those archives.
+It runs the plugin krew installed for this machine through `kubectl`, which reports the
+manifest's version and writes krew's link, not the versioned directory behind it, into
+the SSH entry. And it has krew install and upgrade the plugin from a krew index in a
+local repository, filled by `.github/scripts/push-krew-manifest.sh`, the script the
+release workflow runs, which leaves an index that already holds the manifest or a later
+version's as it is. It runs `.github/scripts/publish-release.sh` against a stand-in
+repository and a stand-in `gh`: the tag lands on the built commit, the release gets the
+built archives, a run can be repeated after any step, and a release that holds other
+files than the built ones fails the run. And it runs the README's install commands
+against the archives, which unpack only an archive that matches its checksum. Every krew
+root is the test's own.
+
 When adding a test:
 
 - It sits next to the code it pins, in the package's own `_test.go`, and asserts the
@@ -181,7 +202,7 @@ When adding a test:
 - A fake another package will also need goes in `internal/testutil`; a fake one test
   needs stays in that test.
 - A check that needs the real `ssh` belongs in `test/e2e`, one that needs the operator
-  in `test/e2e/kind`.
+  in `test/e2e/kind`, one that needs the release archives in `test/e2e/release`.
 
 ### Before Submitting a PR
 
@@ -202,7 +223,7 @@ run it in CI.
 
 ## CI
 
-See [`.github/AGENT.md`](.github/AGENT.md) for the workflows.
+See [`.github/AGENT.md`](.github/AGENT.md) for the workflows and the release flow.
 
 ## Notes
 
